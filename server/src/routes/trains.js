@@ -6,6 +6,7 @@ import {
   getAllTrainsFast,
   getTrainFast,
   getTrainsAtStation,
+  calcSegmentFare,
 } from '../utils/trainCatalog.js';
 
 const router = express.Router();
@@ -264,11 +265,9 @@ router.get('/', async (req, res) => {
         if (rawFIdx >= rawTIdx) continue;
       }
 
-      const fullDistance = Math.max(25, train.distanceKm);
-      const fareRatio = !seg.isFullRoute ? Math.max(0.25, Math.min(1, seg.segmentDistanceKm / fullDistance)) : 1;
       const adjustedClasses = train.classes.map((cls) => ({
         ...cls,
-        fare: Math.round((cls.fare * fareRatio) / 5) * 5,
+        fare: calcSegmentFare(train, cls.fare, seg.fromStop.code, seg.toStop.code),
       }));
       const minFare = Math.min(...adjustedClasses.map((c) => c.fare));
 
@@ -359,13 +358,11 @@ router.get('/:trainNumber', async (req, res) => {
     }
 
     const seg = computeSegmentMeta(train, from, to);
-    const fullDistance = Math.max(25, train.distanceKm);
-    const fareRatio = !seg.isFullRoute ? Math.max(0.25, Math.min(1, seg.segmentDistanceKm / fullDistance)) : 1;
     const adjustedTrain = {
       ...train,
       classes: train.classes.map((cls) => ({
         ...cls,
-        fare: Math.round((cls.fare * fareRatio) / 5) * 5,
+        fare: calcSegmentFare(train, cls.fare, seg.fromStop.code, seg.toStop.code),
       })),
       segmentFrom: seg.fromStop,
       segmentTo: seg.toStop,

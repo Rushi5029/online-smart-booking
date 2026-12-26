@@ -4,7 +4,7 @@ import Train from '../models/Train.js';
 import SeatInventory from '../models/SeatInventory.js';
 import Booking from '../models/Booking.js';
 import { requireAuth } from '../middleware/auth.js';
-import { getTrainFast } from '../utils/trainCatalog.js';
+import { getTrainFast, calcSegmentFare } from '../utils/trainCatalog.js';
 import {
   generatePNR,
   generateOtp,
@@ -98,10 +98,7 @@ router.post('/initiate', requireAuth, async (req, res) => {
       train.stops[train.stops.length - 1];
 
     const normalizedQuota = ['General', 'Tatkal', 'Ladies'].includes(quota) ? quota : 'General';
-    const distanceSegment = Math.max(50, toStop.distanceKm - fromStop.distanceKm);
-    const fareRatio =
-      fromCode || toCode ? Math.max(0.3, Math.min(1, distanceSegment / Math.max(50, train.distanceKm))) : 1;
-    const farePerSeat = Math.round((classInfo.fare * fareRatio) / 5) * 5;
+    const farePerSeat = calcSegmentFare(train, classInfo.fare, fromStop.code, toStop.code);
     const baseFare = farePerSeat * seatNumbers.length;
     const quotaSurcharge = normalizedQuota === 'Tatkal' ? Math.round(Math.min(400, farePerSeat * 0.25)) * seatNumbers.length : 0;
     const taxableFare = baseFare + quotaSurcharge;

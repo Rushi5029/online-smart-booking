@@ -120,7 +120,12 @@ export default function SeatBookingPage() {
       if (!activeCoach) return;
       if (!silent) setLoading(true);
       try {
-        const { data } = await api.get(`/seats/${trainNumber}/${journeyDate}/${activeCoach}`);
+        const { data } = await api.get(`/seats/${trainNumber}/${journeyDate}/${activeCoach}`, {
+          params: {
+            ...(fromParam ? { from: fromParam } : {}),
+            ...(toParam ? { to: toParam } : {}),
+          },
+        });
         setSeatsData(data);
 
         const myLockedNums = data.seats.filter((s) => s.lockedByMe).map((s) => s.seatNumber);
@@ -159,7 +164,7 @@ export default function SeatBookingPage() {
         if (!silent) setLoading(false);
       }
     },
-    [trainNumber, journeyDate, activeCoach, pushToast]
+    [trainNumber, journeyDate, activeCoach, fromParam, toParam, pushToast]
   );
 
   useEffect(() => {

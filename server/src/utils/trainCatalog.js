@@ -154,3 +154,34 @@ export const removeTrainFromCatalog = (trainNumber) => {
   allTrains = allTrains.filter((t) => t.trainNumber !== num);
   rebuildIndexes();
 };
+
+// Single source of truth for segment fare calculation across trains, seats, and bookings routes
+export const calcSegmentFare = (train, fullClassFare, fromCode, toCode) => {
+  const stops = train?.stops || [];
+  if (stops.length < 2 || (!fromCode && !toCode)) {
+    return Math.round(Number(fullClassFare || 0) / 5) * 5;
+  }
+
+  const fCode = String(fromCode || '').trim().toUpperCase();
+  const tCode = String(toCode || '').trim().toUpperCase();
+  let fIdx = fCode ? stops.findIndex((s) => s.code === fCode) : 0;
+  let tIdx = tCode ? stops.findIndex((s) => s.code === tCode) : stops.length - 1;
+  if (fIdx === -1) fIdx = 0;
+  if (tIdx === -1) tIdx = stops.length - 1;
+  if (fIdx >= tIdx) {
+    fIdx = 0;
+    tIdx = stops.length - 1;
+  }
+
+  const isFullRoute = fIdx === 0 && tIdx === stops.length - 1;
+  if (isFullRoute) {
+    return Math.round(Number(fullClassFare || 0) / 5) * 5;
+  }
+
+  const fromStop = stops[fIdx];
+  const toStop = stops[tIdx];
+  const segmentDistanceKm = Math.max(20, (Number(toStop.distanceKm) || 0) - (Number(fromStop.distanceKm) || 0));
+  const fullDistance = Math.max(25, Number(train.distanceKm) || segmentDistanceKm);
+  const fareRatio = Math.max(0.25, Math.min(1, segmentDistanceKm / fullDistance));
+  return Math.round((Number(fullClassFare || 0) * fareRatio) / 5) * 5;
+};

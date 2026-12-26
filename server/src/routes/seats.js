@@ -4,7 +4,7 @@ import Train from '../models/Train.js';
 import SeatInventory from '../models/SeatInventory.js';
 import Booking from '../models/Booking.js';
 import { requireAuth } from '../middleware/auth.js';
-import { getTrainFast } from '../utils/trainCatalog.js';
+import { getTrainFast, calcSegmentFare } from '../utils/trainCatalog.js';
 import {
   ensureCoachSeats,
   releaseExpiredLocks,
@@ -71,6 +71,10 @@ router.get('/:trainNumber/:date/:coach', requireAuth, async (req, res) => {
       { available: 0, locked: 0, booked: 0, lockedByMe: 0, total: serialized.length }
     );
 
+    const fromCode = String(req.query.from || '').trim().toUpperCase();
+    const toCode = String(req.query.to || '').trim().toUpperCase();
+    const segmentFare = calcSegmentFare(train, classInfo.fare, fromCode, toCode);
+
     res.json({
       trainNumber,
       trainName: train.name,
@@ -78,7 +82,8 @@ router.get('/:trainNumber/:date/:coach', requireAuth, async (req, res) => {
       coach,
       classCode: classInfo.code,
       classLabel: classInfo.label,
-      fare: classInfo.fare,
+      fare: segmentFare,
+      fullFare: classInfo.fare,
       lockDurationMinutes: Number(process.env.SEAT_LOCK_MINUTES) || 10,
       demoShortLockEnabled: process.env.NODE_ENV !== 'production',
       serverNow: new Date().toISOString(),
