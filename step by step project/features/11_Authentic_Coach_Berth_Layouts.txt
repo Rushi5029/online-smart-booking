@@ -1,0 +1,48 @@
+================================================================================
+FEATURE 11: AUTHENTIC INDIAN RAILWAYS BERTH BAY LAYOUTS
+================================================================================
+
+WHAT IT DOES
+  Renders realistic coach seating visually instead of a boring plain grid:
+    - 3A & SL (Sleeper) : 8-berth compartment bays (LB/MB/UB facing + Side L/U)
+    - 2A (AC 2 Tier)    : 6-berth compartment bays (LB/UB facing + Side L/U)
+    - 1A (First AC)     : 2-berth private cabins (Cabin A, B, C...)
+    - CC & EC (Chair)   : 3+2 Chair Car rows (Window / Middle / Aisle)
+  Includes WC/Washroom & Door markers at both ends of the coach.
+
+FILES INVOLVED
+  Backend  : server/src/utils/seatLock.js (getBerthType)
+  Frontend : client/src/components/SeatMap.jsx
+
+STEP-BY-STEP EXECUTION FLOW
+  1. When seats are initialized for a coach, getBerthType(classCode, seatNumber)
+     assigns realistic berth codes: LB, MB, UB, SL, SU, WS, MS, AS.
+  2. SeatMap chunks the seat array into baySize groups (8, 6, 2, or 5).
+  3. Colors every seat by live status:
+       - Emerald green  : Available
+       - Dark teal      : Selected by you (not yet locked)
+       - Amber + timer  : Locked by YOU (10-min countdown)
+       - Red + timer    : Occupied by another user (click for Notify-Me alert)
+       - Purple + bell  : Watched seat (chime alert enabled)
+       - Slate gray     : Permanently Booked
+
+SHORT CODE TO UNDERSTAND
+
+  // Berth mapping (server/src/utils/seatLock.js)
+  export const getBerthType = (classCode, seatNumber) => {
+    if (classCode === 'CC' || classCode === 'EC') {
+      const mod = ((seatNumber - 1) % 6) + 1;
+      return (mod === 1 || mod === 6) ? 'WS' : (mod === 2 || mod === 5) ? 'MS' : 'AS';
+    }
+    if (classCode === '1A') return seatNumber % 2 === 1 ? 'LB' : 'UB';
+    const mod = ((seatNumber - 1) % 8) + 1; // 3A / SL 8-berth bay
+    if (mod === 1 || mod === 4) return 'LB';
+    if (mod === 2 || mod === 5) return 'MB';
+    if (mod === 3 || mod === 6) return 'UB';
+    return mod === 7 ? 'SL' : 'SU';
+  };
+
+HOW TO TEST
+  Switch between a Rajdhani 3A (B1), 2A (A1), 1A (H1), and Vande Bharat CC (C1)
+  coach to see all four authentic layouts.
+================================================================================

@@ -1,0 +1,50 @@
+================================================================================
+FEATURE 03: SOCKET.IO DISCONNECT GRACE-PERIOD AUTO-RELEASE
+================================================================================
+
+WHAT IT DOES
+  Handles sudden browser crashes, killed laptop processes, or lost Wi-Fi where
+  even the 'pagehide' event might not fire. Tracks active WebSocket connections
+  per user and automatically releases their locked seats if they stay offline
+  for more than 10 seconds.
+
+FILES INVOLVED
+  Backend  : server/src/index.js
+             server/src/routes/seats.js (exported releaseUserLockedSeats)
+  Frontend : client/src/context/AuthContext.jsx
+
+STEP-BY-STEP EXECUTION FLOW
+  1. When a user logs in, AuthContext opens one Socket.IO connection and emits
+     socket.emit('user:identify', { token }).
+  2. Server verifies the JWT and stores socket.id inside userSockets (Map: userId -> Set).
+  3. When a tab closes or crashes, Socket.IO fires 'disconnect'.
+  4. Server removes that socket.id. If the user still has another open tab, nothing
+     happens. Otherwise, it starts a 10-second grace timer.
+  5. If the user reconnects within 10s (e.g., quick Wi-Fi hiccup), the timer is
+     cancelled. If not, releaseUserLockedSeats(io, userId) frees all their locks
+     and broadcasts 'seats:updated' to every watching client.
+
+SHORT CODE TO UNDERSTAND
+
+  // Client (client/src/context/AuthContext.jsx)
+  s.on('connect', () => {
+    s.emit('user:identify', { token });
+  });
+
+  // Server (server/src/index.js)
+  socket.on('disconnect', () => {
+    const userId = socket.data.userId;
+    const set = userSockets.get(userId);
+    if (set) { set.delete(socket.id); if (set.size > 0) return; }
+
+    const timer = setTimeout(async () => {
+      if (userSockets.get(userId)?.size > 0) return;
+      await releaseUserLockedSeats(io, userId);
+    }, 10000); // 10s grace period
+    disconnectTimers.set(userId, timer);
+  });
+
+HOW TO TEST
+  Lock a seat with User A, kill User A's browser process or disconnect socket.
+  Watch User B's screen: after 10.0 seconds, the seat automatically turns green!
+================================================================================

@@ -1,0 +1,53 @@
+================================================================================
+FEATURE 07: 5,228 ALL-INDIA TRAINS, O(1) INDEX, PAGINATION & DEDUPLICATION
+================================================================================
+
+WHAT IT DOES
+  Gives instant access to 5,228 real running Indian Railways trains (including
+  19 modern Vande Bharat Express routes) across 7,789 stations and 74,775 stops.
+  Every train name is 100% unique (0 duplicates), and searching routes like
+  PUNE -> CSMT takes ~4 milliseconds!
+
+FILES INVOLVED
+  Data     : server/src/data/trainsData.js        (67 curated trains, 19 VB)
+             server/src/data/allIndiaTrains.json  (compact 3.87 MB catalog)
+  Scripts  : server/scripts/buildAllIndiaDataset.mjs
+             server/scripts/dedupeTrainNames.mjs
+  Backend  : server/src/utils/trainCatalog.js
+             server/src/routes/trains.js
+  Frontend : client/src/components/StationInput.jsx
+             client/src/pages/DashboardPage.jsx
+
+STEP-BY-STEP EXECUTION FLOW
+  1. buildAllIndiaDataset.mjs merges our 67 curated flagship trains (preserving
+     all 19 Vande Bharat routes) with the open DataMeet trains.json (5,208) +
+     schedules.json (417,080 stops) using compact array tuples -> only 3.87 MB!
+  2. dedupeTrainNames.mjs cleaned spacing typos and fixed all 756 duplicate name
+     groups (2,031 trains renamed with route or departure time).
+  3. On server boot, trainCatalog.js unpacks allIndiaTrains.json once into RAM,
+     merges any DB overrides (Admin edits/delays/custom trains), and builds
+     O(1) Maps: trainByNumber and stationIndex (stationCode -> trains[]).
+  4. GET /api/trains uses stationIndex to scan ONLY trains stopping at `from`,
+     sorts BEFORE paginating (20/page), and queries seat availability from the
+     DB ONLY for the 20 trains on the current page.
+  5. DashboardPage renders "Load More Trains" to append the next 20 cleanly.
+
+SHORT CODE TO UNDERSTAND
+
+  // Fast inverted station index (server/src/utils/trainCatalog.js)
+  for (let i = 0; i < train.stops.length; i++) {
+    const code = train.stops[i].code;
+    if (!stationIndex.has(code)) stationIndex.set(code, []);
+    stationIndex.get(code).push({ train, stopIdx: i });
+  }
+
+  // Paginated search (server/src/routes/trains.js)
+  const candidateEntries = from ? getTrainsAtStation(from) : getAllTrainsFast();
+  // ...filter, compute segment, sort...
+  const pageSlice = matched.slice((page - 1) * limit, page * limit);
+  const withAvail = await attachAvailabilityBatch(pageSlice, date);
+
+HOW TO TEST
+  Search PUNE -> CSMT, type any city in Journey Start, filter by "Vande Bharat"
+  chip (19 trains), or click "Load More Trains" at the bottom of the dashboard.
+================================================================================

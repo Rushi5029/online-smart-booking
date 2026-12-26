@@ -1,0 +1,52 @@
+================================================================================
+FEATURE 14: SCANNABLE QR E-TICKETS, COPY PNR & PRINT / PDF
+================================================================================
+
+WHAT IT DOES
+  Every confirmed (and PNR-lookup) ticket renders an electronic reservation slip
+  featuring a 10-digit PNR, a real scannable QR code containing booking details,
+  a one-click Copy PNR button, Platform & Quota badges, passenger manifest, and
+  a Print / Save as PDF button that prints ONLY the ticket (hiding navbar/footer).
+
+FILES INVOLVED
+  Frontend : client/src/components/TicketReceipt.jsx
+             client/src/index.css (@media print rules)
+             client/src/pages/PnrStatusPage.jsx
+             client/src/pages/MyBookingsPage.jsx
+             client/src/pages/CheckoutPage.jsx
+
+STEP-BY-STEP EXECUTION FLOW
+  1. TicketReceipt builds a compact JSON string encoding PNR, train, date,
+     route, coach, seats, and status.
+  2. QRCodeSVG (from qrcode.react) draws a crisp vector QR code (never blurry).
+  3. Clicking Copy PNR uses navigator.clipboard.writeText(booking.pnr) and shows
+     a checkmark for 2 seconds.
+  4. Clicking Print / PDF triggers window.print(); @media print CSS in index.css
+     hides the entire page except #printable-ticket.
+
+SHORT CODE TO UNDERSTAND
+
+  // client/src/components/TicketReceipt.jsx
+  import { QRCodeSVG } from 'qrcode.react';
+  const qrPayload = JSON.stringify({
+    app: 'Online Smart Booking',
+    pnr: booking.pnr,
+    train: `${booking.trainNumber} ${booking.trainName}`,
+    date: booking.journeyDate,
+    route: `${booking.fromStation.code}->${booking.toStation.code}`,
+    coach: booking.coach,
+    seats: booking.passengers.map((p) => p.seatLabel).join(','),
+    status: booking.status.toUpperCase(),
+  });
+  <QRCodeSVG value={qrPayload} size={86} level="M" />
+
+  /* client/src/index.css */
+  @media print {
+    body * { visibility: hidden; }
+    #printable-ticket, #printable-ticket * { visibility: visible; }
+  }
+
+HOW TO TEST
+  Complete a booking (or open PNR Status / My Bookings -> View Ticket) -> scan
+  the QR code with your phone camera -> click Print / PDF to preview clean slip!
+================================================================================

@@ -1,0 +1,40 @@
+================================================================================
+FEATURE 10: "BOOK TOGETHER" SMART GROUP SEAT PICKER
+================================================================================
+
+WHAT IT DOES
+  Families or groups can click one button ("2 Together", "3 Together", or
+  "4 Together") on SeatBookingPage to automatically locate and select adjacent
+  available berths inside the SAME coach bay.
+
+FILES INVOLVED
+  Frontend : client/src/pages/SeatBookingPage.jsx (handleBookTogether)
+
+STEP-BY-STEP EXECUTION FLOW
+  1. Determines the bay size based on coach class:
+       CC / EC = 5 seats/row | 1A = 2 berths/cabin | 2A = 6/bay | 3A / SL = 8/bay.
+  2. Loops through each bay in order, filtering seats that are 'available' (or
+     already locked by this user).
+  3. Picks the FIRST bay with >= groupSize free seats and selects them all.
+  4. If no single bay has enough free seats, falls back to the closest available
+     seats across the coach and notifies the user via toast.
+
+SHORT CODE TO UNDERSTAND
+
+  // client/src/pages/SeatBookingPage.jsx
+  const baySize = isChair ? 5 : classCode === '1A' ? 2 : classCode === '2A' ? 6 : 8;
+  let chosen = null;
+  for (let i = 0; i < seatsData.seats.length; i += baySize) {
+    const free = seatsData.seats.slice(i, i + baySize)
+      .filter((s) => s.status === 'available' || s.lockedByMe);
+    if (free.length >= groupSize) {
+      chosen = free.slice(0, groupSize).map((s) => s.seatNumber);
+      break;
+    }
+  }
+  setSelectedSeats(chosen.sort((a, b) => a - b));
+
+HOW TO TEST
+  Open any train coach (e.g., #12951 B1) -> click "3 Together" -> watch 3 seats
+  inside the same bay highlight simultaneously!
+================================================================================

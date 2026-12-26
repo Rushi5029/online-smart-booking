@@ -1,0 +1,57 @@
+================================================================================
+FEATURE 04: LIVE TOAST ALERTS & "NOTIFY ME WHEN FREE" WITH CHIME
+================================================================================
+
+WHAT IT DOES
+  Shows real-time toast notifications whenever another user locks, books, or
+  releases a seat in the coach you are viewing. Plus, clicking any red locked
+  seat lets you click "Notify Me When Free" — the moment that seat unlocks,
+  you hear a synthesized chime and see a green alert toast!
+
+FILES INVOLVED
+  Backend  : server/src/routes/seats.js (emits reason, seatNumbers, seatLabels, actorId)
+             server/src/routes/bookings.js
+             server/src/index.js (10s expired-lock sweeper)
+  Frontend : client/src/pages/SeatBookingPage.jsx
+             client/src/components/SeatMap.jsx
+
+STEP-BY-STEP EXECUTION FLOW
+  1. SeatBookingPage emits 'coach:join' for room "train:date:coach".
+  2. When User A clicks a red locked seat, an alert banner offers "Notify Me When Free".
+  3. Clicking adds that seat number to watchedSeats state; SeatMap shows a purple
+     BellRing icon badge on that seat.
+  4. When another user locks/releases/books/expires a seat, server emits
+     'seats:updated' with actorId so you never see noisy toasts about yourself.
+  5. If a watched seat is in the released/expired event, playAlertChime() plays
+     a 3-note triad chime via the browser Web Audio API (no MP3 file needed!)
+     and pops a bright green toast notification.
+
+SHORT CODE TO UNDERSTAND
+
+  // Web Audio chime (client/src/pages/SeatBookingPage.jsx)
+  const playAlertChime = () => {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [523.25, 659.25, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.11);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + i * 0.11);
+      osc.stop(ctx.currentTime + i * 0.11 + 0.34);
+    });
+  };
+
+  // Socket listener
+  socket.on('seats:updated', (msg) => {
+    if (msg.actorId === user.id) return;
+    if (msg.reason === 'released' && isWatched(msg.seatNumbers)) {
+      playAlertChime();
+      pushToast('notify', `Alert! Seat ${labels} is now AVAILABLE!`);
+    }
+    fetchSeats(true);
+  });
+
+HOW TO TEST
+  Lock B1-3 in Window 1. In Window 2 click B1-3 -> "Notify Me When Free".
+  Release B1-3 in Window 1 -> Window 2 plays a chime & shows green toast!
+================================================================================

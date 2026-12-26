@@ -1,0 +1,773 @@
+================================================================================
+              ONLINE SMART BOOKING — STEP-BY-STEP PROJECT GUIDE
+         Complete MERN Stack Architecture, File Breakdown & Code Guide
+================================================================================
+
+Project Name   : Online Smart Booking (Real-Time Train Reservation System)
+Project Folder : d:\ritc-train-booking
+Stack          : MongoDB (Mongoose) + Express.js + React 18 (Vite) + Node.js
+Real-Time      : Socket.IO (WebSockets)
+Email & OTP    : Nodemailer (Gmail SMTP)
+Styling        : Tailwind CSS + Lucide Icons + Dark Mode
+Tickets        : Scannable QR Codes (qrcode.react) + Printable E-Ticket
+Security       : JWT, bcryptjs, HMAC-SHA256 OTP, Helmet, Express Rate Limit
+Train Dataset  : 5,228 Unique All-India Trains (incl. 19 Vande Bharat Express)
+                 7,789 Unique Stations | 74,775 Station Stops (3.87 MB compact)
+Deploy Ready   : Render (render.yaml) & Netlify (netlify.toml)
+
+NOTE: This guide contains NO real passwords or secret keys. Never commit
+server/.env to GitHub.
+
+
+================================================================================
+TABLE OF CONTENTS
+================================================================================
+  1. How This Project Works (Big Picture & Execution Flow)
+  2. Complete Project Folder & File Structure
+  3. Step-by-Step Build Process (How to Build From Scratch)
+  4. Database Files Explained (with Short Code)
+  5. Backend Files & Every API Route Explained (with Short Code)
+  6. Data Scripts & Automated Tests Explained
+  7. Frontend Files Explained (Setup, Context, Components, Pages)
+  8. Every Feature Explained With Short Code (17 Features)
+  9. Two-User Real-Time Seat Locking Flow (ASCII Diagram)
+ 10. How to Run Locally, Test, and Deploy to Render / Netlify
+ 11. Quick Viva / Interview Q&A Cheat Sheet
+
+
+================================================================================
+1. HOW THIS PROJECT WORKS (BIG PICTURE & EXECUTION FLOW)
+================================================================================
+
+When a user opens the website URL (http://localhost:5173):
+
+  [Browser] ---> React Frontend (Vite, Port 5173)
+                     |
+                     |--- REST API calls (/api/*) + JWT Bearer Token
+                     |--- WebSocket (Socket.IO) for instant live updates
+                     v
+                 Node.js + Express Backend (Port 5000)
+                     |
+                     |--- trainCatalog.js (5,228 trains indexed in RAM -> ~4ms)
+                     |--- emailService.js (Nodemailer -> Gmail SMTP real OTP)
+                     |--- seatLock.js (atomic 10-min lock + expiry cleaner)
+                     |--- Mongoose / localStore.js
+                     v
+                 MongoDB Atlas (Production) OR server/.local-db/ (Dev fallback)
+
+Main User Journey:
+  1. Hit URL -> Redirected to Login page (AuthPage.jsx).
+  2. Sign in with Email OTP (default) OR Password, or Create Account.
+  3. Dashboard shows:
+       - Top Live Alert Banner: next 2-3 upcoming trains + Platform #
+       - Left: 3 Journey Options (Start, End, Date) + Quota + Type Chips + Sort
+       - Right: Live Station Departure Board (UpcomingPanel.jsx)
+  4. Click any train class -> Seat Selection Page (SeatBookingPage.jsx):
+       - Authentic coach berth layout (8-berth 3A/SL, 6-berth 2A, 1A cabin, 3+2 CC)
+       - Exact selected segment route, departure/arrival, distance, travel hours
+       - Click "Lock Seat (10 Min)" -> atomic DB lock + live Socket.IO alert
+       - Other users clicking that seat see "Already occupied — try again in X:XX"
+       - Other users can click "Notify Me When Free" for a live chime alert
+  5. Leaving/going back/closing tab BEFORE confirming -> seat releases IMMEDIATELY
+     (via navigator.sendBeacon + Back handler + 10s Socket.IO disconnect grace).
+  6. Checkout Page (CheckoutPage.jsx):
+       - Fill passengers (or 1-click Quick Fill from saved travellers)
+       - Choose simulated payment (UPI / Card / NetBanking / Smart Wallet)
+       - Click "Pay & Send OTP to Email" -> 6-digit OTP emailed to login email
+       - Enter OTP before timer hits 00:00 -> seat flips locked -> booked forever
+  7. Ticket Receipt (TicketReceipt.jsx):
+       - 10-digit PNR, scannable QR code, Copy PNR, Print / Save PDF
+       - Confirmation email sent automatically
+  8. My Bookings (MyBookingsPage.jsx), PNR Lookup (PnrStatusPage.jsx),
+     and Admin Console (AdminPage.jsx) for live locks, delay/platform broadcast,
+     and bulk train JSON import.
+
+
+================================================================================
+2. COMPLETE PROJECT FOLDER & FILE STRUCTURE
+================================================================================
+
+d:\ritc-train-booking\
+|
+|-- package.json                  Root helper scripts (dev, build, seed, test)
+|-- render.yaml                   Render Blueprint for API + Web deployment
+|-- netlify.toml                  Netlify SPA deploy config for React client
+|-- .gitignore                    Excludes node_modules, dist, .env, .local-db
+|-- README.md                     Quick-start & deployment documentation
+|
+|-- server\                       Node.js + Express + Socket.IO Backend
+|   |-- package.json              Backend dependencies (express, mongoose, etc.)
+|   |-- .env.example              Template for environment variables
+|   |-- .env                      Your local secrets (DO NOT share/commit)
+|   |-- scripts\
+|   |   |-- buildAllIndiaDataset.mjs   Merges DataMeet 5,161 + 67 curated trains
+|   |   |-- dedupeTrainNames.mjs       Makes all 5,228 train names 100% unique
+|   |-- tests\
+|   |   |-- concurrencyTest.mjs        5-user simultaneous race-condition test
+|   |-- src\
+|       |-- index.js              App entry: Express, Socket.IO, Helmet, Limits
+|       |-- seed.js               Seeds flagship trains + dev admin account
+|       |-- config\
+|       |   |-- db.js             Connects MongoDB OR enables local dev fallback
+|       |   |-- localStore.js     Zero-download JSON DB fallback for local dev
+|       |-- data\
+|       |   |-- trainsData.js     67 curated trains (incl. 19 Vande Bharat)
+|       |   |-- allIndiaTrains.json Compact catalog of ALL 5,228 trains (3.87MB)
+|       |-- models\
+|       |   |-- User.js           Accounts, roles, savedTravellers, OTP hashes
+|       |   |-- Train.js          Train routes, stops, classes, delay/platform
+|       |   |-- SeatInventory.js  Atomic seat locks (available/locked/booked)
+|       |   |-- Booking.js        PNR tickets, passengers, fare, quota, OTP hash
+|       |-- middleware\
+|       |   |-- auth.js           requireAuth (JWT) & requireAdmin middleware
+|       |-- utils\
+|       |   |-- seatLock.js       Berth mapping, OTP HMAC, lock/expiry helpers
+|       |   |-- emailService.js   Nodemailer SMTP emails (OTP/login/reset/ticket)
+|       |   |-- trainCatalog.js   In-memory O(1) index over all 5,228 trains
+|       |-- routes\
+|           |-- auth.js           Register, login, OTP login, reset, travellers
+|           |-- trains.js         Stations, upcoming, paginated search, segment
+|           |-- seats.js          Get coach, lock, release, sendBeacon, my-locks
+|           |-- bookings.js       Initiate OTP, verify OTP, resend, PNR, cancel
+|           |-- admin.js          KPIs, force-release, live alerts, bulk import
+|
+|-- client\                       React 18 + Vite + Tailwind CSS Frontend
+    |-- package.json              Frontend dependencies (react, axios, qrcode...)
+    |-- index.html                Page title + Google Fonts (Jakarta + JetBrains)
+    |-- vite.config.js            Dev proxy (/api & /socket.io -> :5000)
+    |-- tailwind.config.js        Dark mode + midnight-teal/emerald/amber theme
+    |-- postcss.config.js         PostCSS setup for Tailwind
+    |-- .env.example              VITE_API_URL template for Render/Netlify
+    |-- src\
+        |-- main.jsx              Mounts App inside BrowserRouter, Theme, Auth
+        |-- index.css             Tailwind base, dark mode overrides, print CSS
+        |-- App.jsx               Routes & ProtectedLayout wrapper
+        |-- api\
+        |   |-- client.js         Axios instance (JWT header) + sendBeacon helper
+        |-- context\
+        |   |-- AuthContext.jsx   User, JWT, login/OTP/register/logout, Socket.IO
+        |   |-- ThemeContext.jsx  Light / Dark mode state persisted locally
+        |-- components\
+        |   |-- Navbar.jsx        Brand, links, Admin tab, dark toggle, logout
+        |   |-- StationInput.jsx  Type-to-search autocomplete (7,789 stations)
+        |   |-- UpcomingAlertBar.jsx Top banner: next 2-3 trains + Platform #
+        |   |-- UpcomingPanel.jsx Right sidebar live departure board (IST)
+        |   |-- TrainCard.jsx     Train row, platform, delay, segment hrs, classes
+        |   |-- RouteModal.jsx    Full-viewport Portal timetable with Close btn
+        |   |-- SeatMap.jsx       Authentic IRCTC coach bays + Notify-Me bell
+        |   |-- LockTimer.jsx     Live mm:ss countdown timer (turns red <=30s)
+        |   |-- TicketReceipt.jsx E-ticket with QR code, Copy PNR, Print/PDF
+        |-- pages\
+            |-- AuthPage.jsx      Aurora login/register + Email OTP + Forgot Pwd
+            |-- DashboardPage.jsx Search, alerts, chips, sort, Load More, board
+            |-- SeatBookingPage.jsx Seat map, lock, Book Together, toasts, mobile bar
+            |-- CheckoutPage.jsx  Passengers, Quick Fill, payment, OTP confirm
+            |-- MyBookingsPage.jsx Active seat holds + confirmed/cancelled tickets
+            |-- PnrStatusPage.jsx 10-digit PNR status lookup
+            |-- AdminPage.jsx     KPIs, force-release, live delay broadcast, import
+
+
+================================================================================
+3. STEP-BY-STEP BUILD PROCESS (HOW TO BUILD FROM SCRATCH)
+================================================================================
+
+PHASE 1 — Workspace & Root Setup
+  Step 1: Create folder d:\ritc-train-booking with subfolders server\ and client\.
+  Step 2: Initialize root package.json and install `concurrently` so one command
+          (`npm run dev`) starts both Express (:5000) and Vite (:5173).
+  Step 3: Add .gitignore (ignoring node_modules, client/dist, .env, .local-db).
+
+PHASE 2 — Backend Packages & Config
+  Step 4: Inside server\, run `npm init -y`, set `"type": "module"` in package.json.
+  Step 5: Install backend packages:
+          express mongoose cors dotenv bcryptjs jsonwebtoken nodemailer
+          socket.io helmet express-rate-limit
+  Step 6: Create server\.env and server\.env.example with PORT, MONGODB_URI,
+          JWT_SECRET, CLIENT_URL, SEAT_LOCK_MINUTES=10, SMTP_* variables.
+  Step 7: Create config\db.js (connects MongoDB; falls back cleanly to
+          config\localStore.js in local dev when 127.0.0.1:27017 is stopped).
+
+PHASE 3 — Database Models
+  Step 8: Write the 4 Mongoose schemas wrapped with createDualModel():
+          User.js, Train.js, SeatInventory.js, Booking.js.
+  Step 9: Add a UNIQUE compound index on SeatInventory:
+          { trainNumber: 1, journeyDate: 1, coach: 1, seatNumber: 1 }
+          This guarantees no duplicate seat document can EVER exist!
+
+PHASE 4 — All-India Train Dataset & Fast Indexing
+  Step 10: Create src\data\trainsData.js with 67 curated flagship trains
+           including 19 Vande Bharat Express routes.
+  Step 11: Download open DataMeet trains.json + schedules.json and run
+           scripts\buildAllIndiaDataset.mjs to merge all 5,228 trains into a
+           compact 3.87 MB file (allIndiaTrains.json).
+  Step 12: Run scripts\dedupeTrainNames.mjs so all 5,228 train names are unique.
+  Step 13: Build utils\trainCatalog.js to unpack all 5,228 trains into memory
+           once on startup and build O(1) station -> trains inverted indexes.
+
+PHASE 5 — Core Utilities, Middleware & Routes
+  Step 14: Create middleware\auth.js (requireAuth + requireAdmin).
+  Step 15: Create utils\seatLock.js (berth mapping, PNR generator, HMAC OTP
+           hash/verify, ensureCoachSeats, releaseExpiredLocks, serializeSeat).
+  Step 16: Create utils\emailService.js (Nodemailer SMTP templates for payment
+           OTP, ticket confirmation, login OTP, and password reset OTP).
+  Step 17: Build the 5 Express routers: auth.js, trains.js, seats.js,
+           bookings.js, and admin.js.
+  Step 18: Wire everything in src\index.js with HTTP server, Socket.IO room
+           events, 10s disconnect grace-period release, Helmet, rate limiters,
+           and 10s background expired-lock sweeper.
+
+PHASE 6 — React + Vite + Tailwind Frontend
+  Step 19: Scaffold client\ with React 18, Vite, Tailwind CSS, PostCSS.
+  Step 20: Install frontend packages:
+           axios lucide-react react-router-dom socket.io-client qrcode.react
+  Step 21: Configure vite.config.js proxy for /api and /socket.io -> :5000.
+  Step 22: Set darkMode: 'class' and teal/emerald/amber color tokens in
+           tailwind.config.js.
+
+PHASE 7 — State, Components & Pages
+  Step 23: Create api\client.js (Axios + JWT interceptor + releaseSeatsBeacon).
+  Step 24: Create context\ThemeContext.jsx and context\AuthContext.jsx (manages
+           token, user, auth actions, and Socket.IO lifecycle + user:identify).
+  Step 25: Build reusable components (Navbar, StationInput, UpcomingAlertBar,
+           UpcomingPanel, TrainCard, RouteModal via createPortal, SeatMap,
+           LockTimer, TicketReceipt with QRCodeSVG).
+  Step 26: Build all 7 pages (AuthPage, DashboardPage, SeatBookingPage,
+           CheckoutPage, MyBookingsPage, PnrStatusPage, AdminPage).
+  Step 27: Wire protected routes in App.jsx.
+
+PHASE 8 — Testing & Deployment Config
+  Step 28: Run server\tests\concurrencyTest.mjs (5 users racing for 1 seat).
+  Step 29: Run `npm --prefix client run build` to verify production bundle.
+  Step 30: Create render.yaml and netlify.toml for 1-click cloud deployment.
+
+
+================================================================================
+4. DATABASE FILES EXPLAINED (WITH SHORT CODE)
+================================================================================
+
+4.1 server\src\config\db.js
+  Purpose: Connects Mongoose to MongoDB (local or MongoDB Atlas). If NODE_ENV is
+           not 'production' and local 127.0.0.1:27017 is down, it turns on
+           localStore.js so the project runs immediately with zero setup.
+
+  Short Code:
+    try {
+      await mongoose.connect(uri, { serverSelectionTimeoutMS: 2500 });
+      return { mode: 'mongodb' };
+    } catch (err) {
+      if (process.env.NODE_ENV !== 'production' && isLocalUri(uri)) {
+        enableLocalStore();
+        return { mode: 'local' };
+      }
+      throw err;
+    }
+
+4.2 server\src\config\localStore.js
+  Purpose: A zero-dependency, Mongoose-compatible JSON file store saved under
+           server\.local-db\ (users.json, trains.json, seats.json, bookings.json).
+           Supports find, findOne, findById, create, findOneAndUpdate, updateMany,
+           bulkWrite, deleteOne, .select(), .sort(), .lean(), and $or/$in/$gt/$lte.
+           Calls fs.mkdirSync(DATA_DIR, { recursive: true }) before every write
+           so deleting the folder cannot cause ENOENT errors.
+
+  Short Code:
+    export const createDualModel = (name, mongooseModel, defaults, methods) =>
+      new Proxy(mongooseModel, {
+        get(target, prop) {
+          if (usingLocalStore) return getLocalCollection(name, defaults, methods)[prop];
+          return target[prop];
+        },
+      });
+
+4.3 server\src\models\User.js
+  Fields : name, email (unique), passwordHash, phone, role ('user'|'admin'),
+           savedTravellers[], resetOtpHash/ExpiresAt, loginOtpHash/ExpiresAt.
+  Helper : user.toSafeJSON() hides passwordHash and OTP hashes from API output.
+
+4.4 server\src\models\Train.js
+  Fields : trainNumber (unique), name, type, source, destination, departureTime,
+           arrivalTime, arrivalDayOffset, duration, distanceKm, runningDays[],
+           pantryAvailable, delayMinutes, liveStatus, platformOverride,
+           statusNote, stops[], classes[].
+
+4.5 server\src\models\SeatInventory.js
+  Purpose: The HEART of double-booking prevention. One document per
+           (trainNumber, journeyDate, coach, seatNumber).
+  Fields : status ('available' | 'locked' | 'booked'), lockedBy, lockedByName,
+           lockedAt, lockExpiresAt, bookedBy, bookingId, pnr, berthType.
+
+  Unique Index:
+    seatInventorySchema.index(
+      { trainNumber: 1, journeyDate: 1, coach: 1, seatNumber: 1 },
+      { unique: true }
+    );
+
+4.6 server\src\models\Booking.js
+  Fields : pnr (unique 10-digit), user, userEmail, trainNumber, trainName,
+           journeyDate, fromStation, toStation, classCode, coach, quota
+           ('General'|'Tatkal'|'Ladies'), quotaSurcharge, platform,
+           seatNumbers[], passengers[], baseFare, gstAmount, totalFare,
+           paymentMethod, paymentRef, status ('pending_otp'|'confirmed'|
+           'expired'|'cancelled'), otpHash, otpExpiresAt, lockExpiresAt.
+
+
+================================================================================
+5. BACKEND FILES & API ROUTES EXPLAINED
+================================================================================
+
+5.1 server\src\index.js
+  - Wraps Express inside Node's http.createServer so REST + Socket.IO share :5000.
+  - Adds Helmet security headers + CORS + express-rate-limit on /api/auth/* and
+    OTP booking endpoints.
+  - Tracks userSockets (Map: userId -> Set of socketIds). When a user's last
+    socket disconnects, waits 10s grace period (for brief Wi-Fi drops), then
+    calls releaseUserLockedSeats() automatically.
+  - Runs a background sweeper every 10 seconds to clear expired locks and emit
+    live 'seats:updated' events.
+
+  Key Health Endpoint:
+    GET /api/health  -> { status: 'ok', service, seatLockMinutes, demoShortLockEnabled }
+
+5.2 server\src\middleware\auth.js
+  - requireAuth  : Verifies "Authorization: Bearer <JWT>" and attaches req.user.
+  - requireAdmin : Checks req.user.role === 'admin' (else returns 403 Forbidden).
+
+5.3 server\src\utils\seatLock.js
+  - getBerthType(classCode, seatNumber) : Maps seat # to LB/MB/UB/SL/SU/WS/MS/AS.
+  - generatePNR() / generateOtp()       : Uses crypto.randomInt (secure random).
+  - hashOtp() / verifyOtpHash()         : HMAC-SHA256 + crypto.timingSafeEqual.
+  - ensureCoachSeats()                  : Upserts coach seats lazily on first view.
+  - releaseExpiredLocks()               : Resets expired locks back to 'available'.
+  - serializeSeat()                     : Masks private user fields and computes
+                                          lockedByMe / bookedByMe / remainingSeconds.
+
+5.4 server\src\utils\emailService.js
+  - Reads SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS from server\.env.
+  - Configured with Gmail SMTP in local dev so real emails reach inboxes.
+  - If SMTP credentials are blank (dev only), logs OTP to console + returns
+    devPreviewOtp (ALWAYS null when SMTP is live or NODE_ENV === 'production').
+  - Functions:
+      sendOtpEmail()                  Payment 6-digit OTP email
+      sendTicketConfirmationEmail()   Confirmed e-ticket summary email
+      sendLoginOtpEmail()             Passwordless sign-in OTP email
+      sendPasswordResetOtpEmail()     Forgot-password OTP email
+
+5.5 server\src\utils\trainCatalog.js
+  - Unpacks server\src\data\allIndiaTrains.json (5,228 trains, 3.87 MB) into
+    RAM once at boot.
+  - Merges DB Train documents on top (Admin edits/delays/custom/imported trains).
+  - Builds O(1) lookup maps: trainByNumber, stationsList (7,789), stationIndex.
+  - Result: searching PUNE -> CSMT takes ~4 milliseconds!
+
+5.6 API Routes Summary
+
+  AUTH ROUTES (/api/auth — rate-limited)
+    POST   /api/auth/register          Create account, hash pwd, return JWT
+    POST   /api/auth/login             Verify email + password, return JWT
+    POST   /api/auth/login-otp/send    Email 6-digit sign-in OTP
+    POST   /api/auth/login-otp/verify  Verify login OTP, return JWT
+    POST   /api/auth/forgot-password   Email 6-digit password reset OTP
+    POST   /api/auth/reset-password    Verify OTP, set new passwordHash
+    GET    /api/auth/me                Return logged-in user (requireAuth)
+    GET    /api/auth/travellers        List saved co-passengers
+    POST   /api/auth/travellers        Save co-passenger for quick fill
+    DELETE /api/auth/travellers/:id    Delete saved co-passenger
+
+  TRAIN ROUTES (/api/trains)
+    GET /api/trains/stations?q=        All 7,789 stations (or top 40 matches)
+    GET /api/trains/upcoming?station=  Live IST departure board + top 3 alerts
+    GET /api/trains?from=&to=&date=&q=&classCode=&type=&sort=&page=&limit=20
+                                       Paginated search + exact segment meta
+    GET /api/trains/:num?date=&from=&to= Single train + exact segment hours/dist
+
+  SEAT ROUTES (/api/seats)
+    GET  /api/seats/:train/:date/:coach  Coach seats + live summary (requireAuth)
+    POST /api/seats/lock                 Atomically lock 1..4 seats (10m or 1m dev)
+    POST /api/seats/release              Release user's own locked seats
+    POST /api/seats/release-beacon       Instant release on tab close/exit (JWT in body)
+    GET  /api/seats/my-locks             Current user's active seat holds
+
+  BOOKING ROUTES (/api/bookings)
+    POST /api/bookings/initiate          Verify lock, compute fare/quota/GST, email OTP
+    POST /api/bookings/verify-otp        Verify OTP, flip locked->booked, send e-ticket
+    POST /api/bookings/resend-otp        Send fresh OTP if lock still valid
+    GET  /api/bookings/my                User's bookings & history
+    GET  /api/bookings/pnr/:pnr          Public 10-digit PNR lookup
+    POST /api/bookings/:id/cancel        Cancel confirmed ticket & free seats
+
+  ADMIN ROUTES (/api/admin — requireAuth + requireAdmin)
+    GET    /api/admin/overview           KPIs, active locks, bookings, train search
+    POST   /api/admin/locks/force-release Force-free 1 stuck lock or all locks
+    POST   /api/admin/trains             Add a single train
+    POST   /api/admin/trains/import      Bulk upsert up to 500 trains from JSON
+    PATCH  /api/admin/trains/:num/status Broadcast live delay, platform & note
+    DELETE /api/admin/trains/:num        Remove train from DB & catalog
+
+
+================================================================================
+6. DATA SCRIPTS & AUTOMATED TESTS
+================================================================================
+
+  server\src\seed.js
+    - Syncs the 67 curated flagship trains (incl. 19 Vande Bharat) into DB.
+    - In non-production only, seeds Dev Admin:
+        admin@onlinesmartbooking.in / admin123
+
+  server\scripts\buildAllIndiaDataset.mjs
+    - Reads open DataMeet trains.json (5,208) + schedules.json (417,080 stops).
+    - Merges with curated trainsData.js -> keeps all 19 Vande Bharat on top.
+    - Stores up to 16 evenly spaced stops/train with tuple compression -> 3.87 MB.
+
+  server\scripts\dedupeTrainNames.mjs
+    - Fixes spacing typos (e.g. "TambaramEMU" -> "Tambaram EMU").
+    - Found 756 duplicate name groups; disambiguated 2,031 trains with route
+      or departure time (e.g. "Intercity Express (Jaipur - Loharu)" and
+      "Chennai Beach Velachery EMU (04:15 Dep)").
+    - Final result: 5,228 trains | 5,228 unique names | 0 duplicates.
+
+  server\tests\concurrencyTest.mjs   (run: npm run test:concurrency)
+    - Fires 5 simultaneous POST /api/seats/lock calls for seat B1-24.
+    - Asserts STRICTLY 1 returns HTTP 200 and 4 return HTTP 409 SEAT_LOCKED.
+
+
+================================================================================
+7. FRONTEND FILES EXPLAINED
+================================================================================
+
+  client\index.html           Loads Plus Jakarta Sans & JetBrains Mono fonts.
+  client\vite.config.js       Proxies /api & /socket.io to http://localhost:5000.
+  client\tailwind.config.js   darkMode:'class', rail (midnight-teal) & saffron tokens.
+  client\src\index.css        Tailwind base, dark surface overrides, @media print CSS.
+  client\src\main.jsx         Wraps <App /> in BrowserRouter, ThemeProvider, AuthProvider.
+  client\src\App.jsx          Route table (/login, /, /train/:num/seats, /checkout,
+                              /bookings, /pnr, /admin) + ProtectedLayout guard.
+  client\src\api\client.js    Axios instance injecting JWT + releaseSeatsBeacon().
+  client\src\context\AuthContext.jsx  Manages token/user, login, OTP login, register,
+                              logout, and opens single Socket.IO connection with
+                              socket.emit('user:identify', { token }).
+  client\src\context\ThemeContext.jsx Toggles 'dark' class on <html> + localStorage.
+
+  COMPONENTS (client\src\components\)
+  - Navbar.jsx           Brand, tabs, Admin tab (admins only), dark toggle, logout.
+  - StationInput.jsx     Type-to-search autocomplete across 7,789 stations; ranks
+                         popular hubs & exact code matches (e.g. NDLS, PUNE) first.
+  - UpcomingAlertBar.jsx Top alert banner showing next 2-3 trains from selected
+                         station with Platform #, countdown, delay/PF-change pill.
+  - UpcomingPanel.jsx    Right sidebar live departure board (IST clock + PF badges).
+  - TrainCard.jsx        Train #, unique name, Platform #, delay badge, exact
+                         selected segment dep/arr/duration/km, class availability.
+  - RouteModal.jsx       Uses createPortal(..., document.body) so it escapes card
+                         overflow/transform and renders as a big full-screen page
+                         with top/bottom Close buttons, Esc support, and highlighted
+                         BOARD HERE / DROP HERE stops.
+  - SeatMap.jsx          Draws authentic 8-berth (3A/SL), 6-berth (2A), 1A cabins,
+                         and 3+2 Chair Car (CC/EC) bays with WC/Door markers, live
+                         timers, and purple bell badges for watched seats.
+  - LockTimer.jsx        1-second ticking mm:ss countdown badge (pulses red <=30s).
+  - TicketReceipt.jsx    Printable e-ticket with QRCodeSVG, Copy PNR, Print/PDF.
+
+  PAGES (client\src\pages\)
+  - AuthPage.jsx         Aurora midnight-teal login/register screen with Password
+                         vs Email OTP toggle (default: OTP), Forgot Password OTP
+                         flow, and floating frosted boarding pass preview.
+  - DashboardPage.jsx    Top alert strip, 3 journey inputs (Start/End/Date), Quota
+                         dropdown, type filter chips, sort control, Load More
+                         pagination (20/page), and right-side UpcomingPanel.
+  - SeatBookingPage.jsx  Segment banner, coach tabs, Book Together (2/3/4 in same
+                         bay), live Socket.IO toasts, Notify Me + Web Audio chime,
+                         1-min demo lock toggle (dev), sticky mobile bottom bar.
+  - CheckoutPage.jsx     Passenger forms + Quick Fill saved travellers, payment
+                         simulation, Tatkal surcharge math, 6-digit email OTP
+                         input, countdown timer, and instant lock release on exit.
+  - MyBookingsPage.jsx   Shows active 10-min holds (Resume / Release) + ticket
+                         history (View QR Ticket / Print / Cancel).
+  - PnrStatusPage.jsx    10-digit PNR lookup rendering TicketReceipt.
+  - AdminPage.jsx        5 KPI cards, Live Locked Seats + Force Release, Broadcast
+                         Delays & Platforms tab, Recent Bookings, Manage Trains
+                         (search + add + delete + Bulk Import JSON file/paste).
+
+
+================================================================================
+8. EVERY FEATURE EXPLAINED WITH SHORT CODE
+================================================================================
+
+FEATURE 1: Atomic 10-Minute Seat Locking & 409 Conflict Protection
+  File: server\src\routes\seats.js
+  Why : Prevents two users from locking the same seat at the same millisecond.
+  Code:
+    const updated = await SeatInventory.findOneAndUpdate(
+      {
+        trainNumber, journeyDate, coach, seatNumber,
+        $or: [
+          { status: 'available' },
+          { status: 'locked', lockExpiresAt: { $lte: now } },
+          { status: 'locked', lockedBy: req.user._id },
+        ],
+      },
+      { $set: { status: 'locked', lockedBy: req.user._id, lockExpiresAt } },
+      { new: true }
+    );
+    if (!updated) {
+      // Another user owns it -> return 409 Conflict with live retry countdown!
+      return res.status(409).json({
+        code: 'SEAT_LOCKED',
+        message: `Seat ${label} is already occupied. Please try again in ${wait}.`
+      });
+    }
+
+  * Multi-seat rollback: If a user tries to lock [1, 2] and seat 2 is already
+    taken, seat 1 is immediately rolled back to 'available'.
+
+FEATURE 2: Instant Release When User Goes Back / Exits / Closes Tab
+  Files: client\src\api\client.js, CheckoutPage.jsx, server\src\routes\seats.js
+  Why  : Normal Axios requests get cancelled when a browser tab closes.
+         navigator.sendBeacon() guarantees delivery even while tab is closing!
+  Code (Client):
+    window.addEventListener('pagehide', () => {
+      if (!confirmedRef.current) releaseSeatsBeacon(releasePayload);
+    });
+    // Also guards against React StrictMode double-mount using pathname check:
+    setTimeout(() => {
+      if (!confirmedRef.current && window.location.pathname !== '/checkout') {
+        releaseSeatsBeacon(releasePayload);
+      }
+    }, 60);
+
+  Code (Server — /api/seats/release-beacon):
+    const payload = jwt.verify(body.token, process.env.JWT_SECRET);
+    await releaseUserLockedSeats(req.app.get('io'), payload.sub, body);
+
+FEATURE 3: Crash / Network-Drop Auto-Release (Socket.IO 10s Grace Period)
+  File: server\src\index.js
+  Code:
+    socket.on('disconnect', () => {
+      // Wait 10s in case it was just a quick Wi-Fi blip or refresh
+      setTimeout(async () => {
+        if (userSockets.has(userId)) return; // reconnected!
+        await releaseUserLockedSeats(io, userId);
+      }, 10000);
+    });
+
+FEATURE 4: Real-Time Toast Alerts + "Notify Me When Free" With Chime
+  File: client\src\pages\SeatBookingPage.jsx
+  Code:
+    socket.on('seats:updated', (msg) => {
+      if (msg.reason === 'released' || msg.reason === 'expired') {
+        if (watchedSeatsRef.current.some((n) => msg.seatNumbers.includes(n))) {
+          playAlertChime(); // Web Audio API synthesized triad chime
+          pushToast('notify', `Alert! Seat ${labels} is now AVAILABLE!`);
+        }
+      }
+      fetchSeats(true);
+    });
+
+FEATURE 5: Secure Payment Email OTP (HMAC-SHA256 + Timing-Safe Compare)
+  Files: server\src\utils\seatLock.js, server\src\routes\bookings.js
+  Why  : We never store raw 6-digit OTPs in the database. We store an HMAC hash
+         and compare using crypto.timingSafeEqual() to stop timing attacks.
+  Code:
+    const otp = String(crypto.randomInt(100000, 999999));
+    const otpHash = crypto.createHmac('sha256', secret).update(otp).digest('hex');
+    // On verify: re-check seat lock still belongs to user & has not expired!
+    const ok = crypto.timingSafeEqual(Buffer.from(hashOtp(input)), Buffer.from(stored));
+
+FEATURE 6: Passwordless Email OTP Login & Forgot Password Reset
+  Files: server\src\routes\auth.js, client\src\pages\AuthPage.jsx
+  - Sends a 6-digit code via Gmail SMTP on /api/auth/login-otp/send.
+  - Verifies on /api/auth/login-otp/verify, clears hash, returns JWT.
+  - Forgot Password reuses the same OTP pattern on /forgot-password + /reset-password.
+
+FEATURE 7: 5,228 All-India Trains + O(1) Station Index + Pagination
+  Files: server\src\utils\trainCatalog.js, server\src\routes\trains.js
+  Why  : Scanning 5,228 trains with 74,775 stops per request would be slow.
+         An inverted index maps each station code directly to its trains:
+  Code:
+    // Boot once: stationIndex.get('PUNE') -> [{ train, stopIdx }, ...]
+    const candidates = from ? getTrainsAtStation(from) : getAllTrainsFast();
+    const pageSlice = matched.slice((page - 1) * limit, page * limit);
+    // Availability queried from DB ONLY for the 20 trains on this page!
+
+FEATURE 8: Exact Selected Segment Route & Travel Duration Hours
+  File: server\src\routes\trains.js -> computeSegmentMeta()
+  Why : If a user searches ST -> KOTA on #12951 (MMCT -> NDLS), they must see
+        Surat -> Kota (7h 27m, 657 km), NOT Mumbai -> Delhi (15h 32m, 1384 km).
+  Code:
+    let diff = dayDiff * 24 * 60 + arrMins - depMins;
+    if (diff <= 0) { diff += 24 * 60; dayDiff += 1; }
+    const segmentDuration = `${Math.floor(diff / 60)}h ${String(diff % 60).padStart(2, '0')}m`;
+
+FEATURE 9: Top Upcoming 2-3 Trains Alert Banner & Platform Numbers
+  Files: server\src\routes\trains.js (/upcoming), UpcomingAlertBar.jsx
+  - Uses IST (UTC+5:30) to compute minsUntil = expectedDeparture - nowIST.
+  - Accounts for delayMinutes and platformOverride set by Admin.
+  - Returns nextAlerts (top 3 soonest non-cancelled trains) shown at the top.
+
+FEATURE 10: "Book Together" Smart Group Seat Picker
+  File: client\src\pages\SeatBookingPage.jsx
+  Code:
+    for (let i = 0; i < seats.length; i += baySize) {
+      const free = seats.slice(i, i + baySize).filter(s => s.status === 'available');
+      if (free.length >= groupSize) { chosen = free.slice(0, groupSize); break; }
+    }
+
+FEATURE 11: Authentic Coach Berth Bay Layouts
+  File: client\src\components\SeatMap.jsx
+  - baySize = 5 for Chair Car (3+2), 2 for 1A cabins, 6 for 2A, 8 for 3A/SL.
+  - Renders facing main compartment berths + dashed aisle + Side Lower/Upper.
+
+FEATURE 12: Saved Travellers & Dynamic Tatkal / Ladies Quota Pricing
+  Files: server\src\routes\auth.js, bookings.js, CheckoutPage.jsx
+  - Tatkal surcharge: +25% capped at Rs. 400 per seat, added before 5% GST.
+  - SL (Sleeper) class is GST-exempt (0%).
+  - Saved travellers populate name/age/gender with 1 click at checkout.
+
+FEATURE 13: Full-Page Portal Stops Timetable (RouteModal.jsx)
+  File: client\src\components\RouteModal.jsx
+  Why : Putting position:fixed inside a card with transform/overflow-hidden traps
+        the modal inside the card. createPortal mounts it directly on document.body!
+  Code:
+    return createPortal(modalContent, document.body);
+
+FEATURE 14: Scannable QR E-Ticket + Copy PNR + Print/PDF
+  File: client\src\components\TicketReceipt.jsx
+  Code:
+    const qrPayload = JSON.stringify({ pnr, train, date, route, coach, seats });
+    <QRCodeSVG value={qrPayload} size={86} level="M" />
+    // Print CSS in index.css hides everything except #printable-ticket!
+
+FEATURE 15: Admin Console + Live Delay/Platform Broadcast + Bulk JSON Import
+  Files: server\src\routes\admin.js, client\src\pages\AdminPage.jsx
+  - PATCH /api/admin/trains/:num/status emits 'train:status-updated' globally so
+    every connected dashboard refreshes its alert bar & train cards instantly!
+  - POST /api/admin/trains/import upserts up to 500 trains per JSON upload.
+
+FEATURE 16: Security Middleware (Helmet + Rate Limiting)
+  File: server\src\index.js
+  Code:
+    app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' }, contentSecurityPolicy: false }));
+    app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, max: 60 }), authRoutes);
+    app.use('/api/bookings/initiate', rateLimit({ windowMs: 10 * 60 * 1000, max: 25 }));
+
+FEATURE 17: Dark Mode Toggle & Mobile Sticky Checkout Bar
+  Files: ThemeContext.jsx, index.css, SeatBookingPage.jsx
+  - Theme toggles 'dark' class on <html> and persists in localStorage ('osb_theme').
+  - SeatBookingPage renders a sticky bottom bar (`lg:hidden`) showing selected
+    seats, fare, and Lock button comfortably reachable by thumb on phones.
+
+
+================================================================================
+9. TWO-USER REAL-TIME SEAT LOCKING FLOW (ASCII DIAGRAM)
+================================================================================
+
+  User A (Normal Window)            Backend + DB + Socket.IO         User B (Incognito)
+  ----------------------            ------------------------         ------------------
+  Open #12951 B1          ------->  Join room 12951:date:B1 <------- Open #12951 B1
+  Click Seat 5 & Lock     ------->  Atomic findOneAndUpdate
+                                    status: available -> locked
+                                    expires: now + 10 min
+                          <-------  200 OK (go to /checkout)
+                                    Emit 'seats:updated'    -------> Toast: "B1-5 locked"
+                                    (reason: 'locked')               Seat 5 turns RED 09:59
+                                                                     Click Seat 5 ->
+                                                            <------- 409 SEAT_LOCKED:
+                                                                     "Already occupied..."
+                                                                     User B clicks "Notify Me"
+
+  [Scenario A: User A clicks Back OR closes tab]
+  sendBeacon / release    ------->  status: locked -> available
+                                    Emit 'seats:updated'    -------> CHIME! Green Toast!
+                                    (reason: 'released')             Seat 5 turns GREEN!
+
+  [Scenario B: User A enters correct 6-digit Email OTP within 10 min]
+  POST /verify-otp        ------->  Verify HMAC + lock valid
+                                    status: locked -> booked
+                                    Generate 10-digit PNR
+                                    Email QR e-ticket summary
+                          <-------  200 OK (Show QR Ticket)
+                                    Emit 'seats:updated'    -------> Seat 5 turns GRAY
+                                    (reason: 'booked')               ("Booked")
+
+  [Scenario C: User A stays idle > 10 minutes]
+  Background sweeper (10s) ------>  status: locked -> available
+                                    Emit 'seats:updated'    -------> CHIME! Seat 5 GREEN!
+
+
+================================================================================
+10. HOW TO RUN LOCALLY, TEST & DEPLOY TO RENDER / NETLIFY
+================================================================================
+
+LOCAL RUN:
+  cd d:\ritc-train-booking
+  npm install
+  npm run install:all
+  npm run dev
+  -> Frontend : http://localhost:5173
+  -> Backend  : http://localhost:5000
+  -> Dev Admin: admin@onlinesmartbooking.in / admin123  (non-production only)
+
+RUN AUTOMATED 5-USER CONCURRENCY TEST (while server is running):
+  npm run test:concurrency
+
+PRODUCTION BUILD CHECK:
+  npm run build    (outputs client\dist\)
+
+DEPLOY TO RENDER (via render.yaml Blueprint):
+  1. Create free MongoDB Atlas cluster; allow 0.0.0.0/0 network access.
+  2. Push project to GitHub (server\.env is ignored automatically).
+  3. On render.com -> New -> Blueprint -> select your repo.
+  4. Set Backend Env Vars (online-smart-booking-api):
+       NODE_ENV           = production
+       MONGODB_URI        = mongodb+srv://USER:PASS@cluster.mongodb.net/osb
+       CLIENT_URL         = https://online-smart-booking-web.onrender.com
+       ADMIN_EMAILS       = your-email@gmail.com
+       SMTP_HOST          = smtp.gmail.com
+       SMTP_PORT          = 587
+       SMTP_SECURE        = false
+       SMTP_USER          = your-gmail@gmail.com
+       SMTP_PASS          = your-16-char-google-app-password
+       SMTP_FROM          = Online Smart Booking <your-gmail@gmail.com>
+       SEAT_LOCK_MINUTES  = 10
+       OTP_EXPIRY_MINUTES = 10
+     (JWT_SECRET is auto-generated by Render.)
+  5. Set Frontend Env Var (online-smart-booking-web):
+       VITE_API_URL       = https://online-smart-booking-api.onrender.com
+  6. Click Apply!
+
+DEPLOY FRONTEND ON NETLIFY (optional alternative):
+  netlify.toml is ready (base=client, publish=dist, SPA redirect /* -> /index.html).
+  Set VITE_API_URL in Netlify and CLIENT_URL (your Netlify URL) in Render.
+
+
+================================================================================
+11. QUICK VIVA / INTERVIEW Q&A CHEAT SHEET
+================================================================================
+
+Q1: How do you prevent two users from booking the exact same seat?
+A1: Using a single atomic MongoDB findOneAndUpdate() with a conditional filter
+    matching only available seats or expired locks, backed by a unique compound
+    index on (trainNumber, journeyDate, coach, seatNumber). Only one request
+    can succeed (200 OK); all concurrent requests get null -> 409 SEAT_LOCKED.
+
+Q2: What if a user closes their browser tab before completing payment?
+A2: Three layers release the seat automatically:
+      1) Instant navigator.sendBeacon('/api/seats/release-beacon') on pagehide.
+      2) Explicit release on Back / route unmount (guarded for React StrictMode).
+      3) Socket.IO 10-second disconnect grace-period sweeper + 10-min hard TTL.
+
+Q3: Why store an HMAC-SHA256 hash of the OTP instead of the plain OTP?
+A3: Even if the database is leaked, raw OTPs cannot be read, and comparing with
+    crypto.timingSafeEqual() prevents timing side-channel attacks.
+
+Q4: How does searching 5,228 trains stay under 10 ms?
+A4: trainCatalog.js loads the 3.87 MB compact catalog once into RAM and builds
+    an O(1) inverted station index (stationCode -> trains), so searching only
+    scans trains stopping at the origin and paginates to 20 results/page.
+
+Q5: Why did RouteModal open inside the card before fixing it?
+A5: Ancestors with CSS transform or overflow-hidden create a new containing
+    block that traps position:fixed children. ReactDOM.createPortal(...,
+    document.body) renders the modal directly under <body>, fixing it cleanly.
+
+================================================================================
+                        END OF STEP-BY-STEP GUIDE
+================================================================================

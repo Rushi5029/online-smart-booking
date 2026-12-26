@@ -1,0 +1,45 @@
+================================================================================
+FEATURE 17: DARK MODE, MOBILE STICKY CHECKOUT BAR & DEMO TIMER TOGGLE
+================================================================================
+
+WHAT IT DOES
+  1. Dark Mode Toggle: Sun/Moon button in Navbar switches the entire portal
+     between crisp light mode and a matching midnight-teal dark theme, saving
+     the user's preference in localStorage.
+  2. Mobile-Comfortable UI: Responsive nav strip on phones, horizontally
+     scrollable filter chips & coaches, touch-friendly StationInput autocomplete,
+     and a sticky bottom checkout bar on SeatBookingPage (`lg:hidden`).
+  3. 1-Min Demo Lock Toggle (Dev Only): Lets you test real lock auto-expiry in
+     60 seconds during a college demo or interview without waiting 10 minutes.
+     Automatically hidden when NODE_ENV === 'production'.
+
+FILES INVOLVED
+  Frontend : client/tailwind.config.js           (darkMode: 'class')
+             client/src/context/ThemeContext.jsx
+             client/src/index.css                (.dark theme rules)
+             client/src/components/Navbar.jsx    (Sun/Moon button + mobile tabs)
+             client/src/pages/SeatBookingPage.jsx (mobile bar + demo toggle)
+  Backend  : server/src/routes/seats.js          (demoShortLock guard)
+
+SHORT CODE TO UNDERSTAND
+
+  // ThemeContext.jsx
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark);
+    localStorage.setItem('osb_theme', dark ? 'dark' : 'light');
+  }, [dark]);
+
+  // Server safety guard for 1-Min Demo Lock (server/src/routes/seats.js)
+  const demoShortLock = Boolean(req.body.demoShortLock) && process.env.NODE_ENV !== 'production';
+  const lockDurationMs = demoShortLock ? 60 * 1000 : getLockDurationMs();
+
+  // Mobile sticky bottom bar (client/src/pages/SeatBookingPage.jsx)
+  <div className="fixed bottom-0 left-0 right-0 z-30 lg:hidden ...">
+    ...selected seats, ₹{estFare}, Lock button...
+  </div>
+
+HOW TO TEST
+  Click the Moon/Sun icon in the top-right Navbar -> refresh page (preference
+  persists!). Resize browser to phone width (~390px) on SeatBookingPage to see
+  the sticky bottom Lock bar!
+================================================================================

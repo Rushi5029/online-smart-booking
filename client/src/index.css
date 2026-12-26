@@ -1,0 +1,113 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    background-color: #f2f7f6;
+    color: #0f172a;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  .dark body {
+    background-color: #061416;
+    color: #e2f1ef;
+  }
+}
+
+/* Automatic clean dark-mode polish for white card surfaces */
+.dark .bg-white {
+  background-color: #0c2225 !important;
+  color: #e6f4f1;
+}
+.dark .bg-slate-50,
+.dark .bg-slate-50\/70,
+.dark .bg-slate-50\/60 {
+  background-color: #102a2e !important;
+}
+.dark .border-slate-200,
+.dark .border-slate-200\/80,
+.dark .border-slate-100,
+.dark .border-slate-300 {
+  border-color: #1e4247 !important;
+}
+.dark .text-rail-900,
+.dark .text-slate-900,
+.dark .text-slate-800 {
+  color: #f0fdfa !important;
+}
+.dark .text-slate-700,
+.dark .text-slate-600 {
+  color: #b7dad5 !important;
+}
+.dark .text-slate-500 {
+  color: #8ab4ae !important;
+}
+.dark input,
+.dark select {
+  background-color: #091d20 !important;
+  color: #f0fdfa !important;
+  border-color: #214a50 !important;
+}
+
+@layer utilities {
+  .bg-rail-grid {
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Smooth fade-in for cards and modals */
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeSlideUp 0.35s ease-out both;
+}
+
+@keyframes tickerPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.animate-live-dot {
+  animation: tickerPulse 1.6s ease-in-out infinite;
+}
+
+/* Print only the e-ticket */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #printable-ticket,
+  #printable-ticket * {
+    visibility: visible;
+  }
+  #printable-ticket {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
+  }
+}

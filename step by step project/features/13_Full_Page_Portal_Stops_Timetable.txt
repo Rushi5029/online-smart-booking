@@ -1,0 +1,51 @@
+================================================================================
+FEATURE 13: FULL-PAGE PORTAL STOPS TIMETABLE MODAL (RouteModal)
+================================================================================
+
+WHAT IT DOES
+  Clicking "X stops (View full route)" on any TrainCard opens a spacious,
+  centered full-viewport timetable page showing every stop, arrival, departure,
+  day, distance, platform #, and highlighting the user's selected BOARD HERE
+  (emerald) and DROP HERE (amber) stations along the active journey segment.
+
+WHY createPortal() WAS NEEDED
+  Originally, RouteModal was rendered inside TrainCard.jsx. Because TrainCard
+  had CSS `transform` (from animate-fade-up) and `overflow-hidden`, browsers
+  trapped `position: fixed` inside the small card! Mounting it directly onto
+  `document.body` via ReactDOM.createPortal() makes it properly fill the entire
+  screen every single time.
+
+FILES INVOLVED
+  Frontend : client/src/components/RouteModal.jsx
+             client/src/components/TrainCard.jsx
+
+STEP-BY-STEP EXECUTION FLOW
+  1. Clicking "View full route" sets showRoute = true in TrainCard.
+  2. RouteModal locks background body scroll (document.body.style.overflow = 'hidden')
+     and attaches an Escape-key listener.
+  3. Renders directly into document.body via createPortal(modalContent, document.body).
+  4. Computes boardIdx & dropIdx and styles stops in the active segment brightly,
+     with prominent Close (X) buttons at both top-right and bottom footer.
+
+SHORT CODE TO UNDERSTAND
+
+  // client/src/components/RouteModal.jsx
+  import { createPortal } from 'react-dom';
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+
+  return createPortal(modalContent, document.body);
+
+HOW TO TEST
+  Click "7 stops (View full route)" on any train card -> press Esc, click the
+  backdrop, or click the Close button to dismiss smoothly.
+================================================================================

@@ -1,0 +1,9 @@
+node_modules/
+client/dist/
+server/.env
+server/.local-db/
+server/.mongo-data/
+client/.env
+client/.env.local
+*.log
+.DS_Store

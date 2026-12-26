@@ -1,0 +1,44 @@
+================================================================================
+FEATURE 12: SAVED TRAVELLERS & TATKAL / LADIES QUOTA PRICING
+================================================================================
+
+WHAT IT DOES
+  1. Saved Travellers (Quick Fill): Users can save frequent family members or
+     co-passengers on their account and fill their name/age/gender with 1 click
+     at checkout instead of re-typing every booking.
+  2. Quota Selector: Choose General, Tatkal, or Ladies quota on the dashboard.
+     Tatkal automatically adds a +25% surcharge (capped at Rs. 400 per seat),
+     recalculated safely on the server before 5% GST (Sleeper SL is GST-exempt).
+
+FILES INVOLVED
+  Database : server/src/models/User.js    (savedTravellers[])
+             server/src/models/Booking.js (quota, quotaSurcharge)
+  Backend  : server/src/routes/auth.js    (GET/POST/DELETE /api/auth/travellers)
+             server/src/routes/bookings.js (server-side quota surcharge calculation)
+  Frontend : client/src/pages/DashboardPage.jsx
+             client/src/components/TrainCard.jsx
+             client/src/pages/CheckoutPage.jsx
+
+STEP-BY-STEP EXECUTION FLOW
+  1. User picks "Tatkal (+25%)" on DashboardPage -> passed via URL (?quota=Tatkal)
+     to SeatBookingPage -> forwarded to CheckoutPage.
+  2. CheckoutPage loads GET /api/auth/travellers and shows clickable Quick Fill
+     chips above each passenger form, plus a "+ Save traveller" link.
+  3. On submit, POST /api/bookings/initiate RECOMPUTES the Tatkal surcharge and
+     GST on the server (never trusts client-calculated prices!).
+
+SHORT CODE TO UNDERSTAND
+
+  // Server-side fare calculation (server/src/routes/bookings.js)
+  const baseFare = farePerSeat * seatNumbers.length;
+  const quotaSurcharge = normalizedQuota === 'Tatkal'
+    ? Math.round(Math.min(400, farePerSeat * 0.25)) * seatNumbers.length
+    : 0;
+  const taxableFare = baseFare + quotaSurcharge;
+  const gstAmount = classInfo.code === 'SL' ? 0 : Math.round(taxableFare * 0.05);
+  const totalFare = taxableFare + gstAmount;
+
+HOW TO TEST
+  Switch quota to "Tatkal (+25%)" -> book a seat -> enter passenger -> click
+  "+ Save traveller" -> next booking, click the Quick Fill chip!
+================================================================================

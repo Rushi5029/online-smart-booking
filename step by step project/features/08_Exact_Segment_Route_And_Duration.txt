@@ -1,0 +1,48 @@
+================================================================================
+FEATURE 08: EXACT SELECTED SEGMENT ROUTE, DURATION & FARE CALCULATION
+================================================================================
+
+WHAT IT DOES
+  If you search an intermediate segment — e.g., Surat (ST) -> Kota (KOTA) on
+  #12951 Mumbai Rajdhani (MMCT -> NDLS) — TrainCard, SeatBookingPage, and
+  CheckoutPage ALL display your exact chosen boarding & drop stations, times,
+  segment distance (657 km), travel hours (7h 27m), and proportional fare —
+  NOT the full train's 15h 32m / 1,384 km!
+
+FILES INVOLVED
+  Backend  : server/src/routes/trains.js   (computeSegmentMeta helper)
+             server/src/routes/bookings.js (recomputes segment fare on server)
+  Frontend : client/src/components/TrainCard.jsx
+             client/src/pages/SeatBookingPage.jsx
+             client/src/pages/CheckoutPage.jsx
+
+STEP-BY-STEP EXECUTION FLOW
+  1. Both GET /api/trains and GET /api/trains/:num?from=&to= call
+     computeSegmentMeta(train, fromCode, toCode).
+  2. Finds boarding stop (fIdx) and destination stop (tIdx).
+  3. Calculates elapsed minutes accounting for overnight day changes
+     (e.g., 19:48 Day 1 -> 03:15 Day 2 = 7h 27m).
+  4. Calculates exact segmentDistanceKm = toStop.distanceKm - fromStop.distanceKm.
+  5. Adjusts class fare proportionally based on segmentDistance / totalDistance
+     (minimum 25%, rounded to nearest Rs. 5).
+  6. Frontend shows selected route prominently and adds a small hint underneath
+     ("Full train route: MMCT -> NDLS • 15h 32m") when it is a shorter segment.
+
+SHORT CODE TO UNDERSTAND
+
+  // server/src/routes/trains.js
+  let dayDiff = Math.max(0, (toStop.day || 1) - (fromStop.day || 1));
+  let diff = dayDiff * 24 * 60 + arrMins - depMins;
+  if (diff <= 0) {
+    diff += 24 * 60;
+    dayDiff += 1;
+  }
+  const h = Math.floor(diff / 60);
+  const m = diff % 60;
+  const segmentDuration = `${h}h ${String(m).padStart(2, '0')}m`;
+  const segmentDistanceKm = Math.max(20, toStop.distanceKm - fromStop.distanceKm);
+
+HOW TO TEST
+  Search ST -> KOTA -> click #12951 -> verify SeatBookingPage banner shows:
+  "Surat (ST) 19:48  -- 7h 27m / 657 km -->  Kota Jn (KOTA) 03:15 +1d"
+================================================================================

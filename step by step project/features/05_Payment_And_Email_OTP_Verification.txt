@@ -1,0 +1,55 @@
+================================================================================
+FEATURE 05: PAYMENT & EMAIL OTP VERIFICATION (HMAC-SHA256)
+================================================================================
+
+WHAT IT DOES
+  At checkout, users fill passenger details, pick a payment method (UPI, Card,
+  NetBanking, or Smart Wallet), and click "Pay & Send OTP to Email". A real
+  6-digit OTP is emailed to their logged-in email via Gmail SMTP. Seats become
+  permanently booked ONLY after the correct OTP is entered within the lock timer.
+
+FILES INVOLVED
+  Database : server/src/models/Booking.js
+             server/src/models/SeatInventory.js
+  Backend  : server/src/utils/seatLock.js     (generateOtp, hashOtp, verifyOtpHash)
+             server/src/utils/emailService.js (Nodemailer SMTP)
+             server/src/routes/bookings.js    (/initiate, /verify-otp, /resend-otp)
+  Frontend : client/src/pages/CheckoutPage.jsx
+
+STEP-BY-STEP EXECUTION FLOW
+  1. POST /api/bookings/initiate checks ALL requested seats are still locked by
+     req.user._id and have not expired.
+  2. Computes exact segment fare + optional Tatkal surcharge + 5% GST (SL = 0%).
+  3. Generates a cryptographically random 6-digit OTP (crypto.randomInt).
+  4. Stores ONLY its HMAC-SHA256 hash (never plain OTP) in Booking.otpHash.
+  5. Sends a styled HTML email via Nodemailer (teamgoship@gmail.com -> user email).
+  6. POST /api/bookings/verify-otp checks expiry, attempt limit (max 5), and
+     compares OTP hash using crypto.timingSafeEqual().
+  7. Atomically flips seats from status:'locked' -> status:'booked' with pnr,
+     marks booking 'confirmed', emits Socket.IO 'seats:updated' (reason:'booked'),
+     and emails a ticket confirmation receipt!
+
+SHORT CODE TO UNDERSTAND
+
+  // Hashing & timing-safe comparison (server/src/utils/seatLock.js)
+  export const generateOtp = () => String(crypto.randomInt(100000, 999999));
+  export const hashOtp = (otp) =>
+    crypto.createHmac('sha256', process.env.JWT_SECRET).update(String(otp)).digest('hex');
+
+  export const verifyOtpHash = (otp, storedHash) => {
+    const a = Buffer.from(hashOtp(otp), 'hex');
+    const b = Buffer.from(storedHash, 'hex');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+
+  // Atomic flip to booked (server/src/routes/bookings.js)
+  const updateRes = await SeatInventory.updateMany(
+    { trainNumber, journeyDate, coach, seatNumber: { $in: seatNumbers },
+      status: 'locked', lockedBy: req.user._id, lockExpiresAt: { $gt: now } },
+    { $set: { status: 'booked', bookedBy: req.user._id, pnr, lockExpiresAt: null } }
+  );
+
+HOW TO TEST
+  Lock a seat -> enter passenger details -> click "Pay & Send OTP to Email".
+  Check your email inbox -> enter the 6-digit OTP -> QR e-ticket appears!
+================================================================================

@@ -1,0 +1,43 @@
+================================================================================
+FEATURE 16: SECURITY (JWT, BCRYPT, HELMET, RATE LIMITING & SAFE DEFAULTS)
+================================================================================
+
+WHAT IT DOES
+  Protects the application against brute-force logins, OTP flooding, password
+  leaks, unauthorized admin access, and insecure HTTP headers.
+
+FILES INVOLVED
+  Backend  : server/src/index.js          (helmet, cors, express-rate-limit)
+             server/src/middleware/auth.js (requireAuth, requireAdmin)
+             server/src/routes/auth.js     (bcryptjs password hashing)
+             server/src/utils/seatLock.js  (HMAC-SHA256 OTP + timingSafeEqual)
+             server/src/utils/emailService.js (hides devPreviewOtp in production)
+
+PROTECTION LAYERS
+  1. Passwords      : Hashed with bcryptjs (10 salt rounds); never returned.
+  2. Sessions       : Signed JWT tokens verified on every protected API call.
+  3. Admin Access   : requireAdmin checks role === 'admin' (returns 403 otherwise).
+  4. OTPs           : Random 6-digit crypto.randomInt, stored as HMAC-SHA256 hash,
+                      max 5 attempts on checkout, compared with timingSafeEqual.
+  5. HTTP Headers   : Helmet sets X-Content-Type-Options: nosniff and more.
+  6. Rate Limiting  : /api/auth/* -> max 60 req / 15 min per IP.
+                      /api/bookings/initiate|verify-otp|resend-otp -> max 25 / 10 min.
+  7. Secret Safety  : server/.env excluded by .gitignore; devPreviewOtp is ALWAYS
+                      null when real SMTP is configured or NODE_ENV=production.
+
+SHORT CODE TO UNDERSTAND
+
+  // server/src/index.js
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' }, contentSecurityPolicy: false }));
+
+  const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 60 });
+  const otpLimiter  = rateLimit({ windowMs: 10 * 60 * 1000, max: 25 });
+
+  app.use('/api/auth', authLimiter, authRoutes);
+  app.use('/api/bookings/initiate', otpLimiter);
+  app.use('/api/bookings/verify-otp', otpLimiter);
+
+HOW TO TEST
+  Check response header of GET /api/health -> contains X-Content-Type-Options: nosniff.
+  Call GET /api/admin/overview without admin token -> returns 401 or 403.
+================================================================================

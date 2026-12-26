@@ -1,0 +1,51 @@
+================================================================================
+FEATURE 15: ADMIN CONSOLE, LIVE DELAY BROADCAST & BULK JSON IMPORT
+================================================================================
+
+WHAT IT DOES
+  A role-protected /admin dashboard for railway operators featuring:
+    - 5 Live KPI cards (Revenue, Confirmed, Live Locks, Trains, Users)
+    - Live Locked Seats Monitor with 1-click Force Release (single or all)
+    - Broadcast Delays & Platforms tab (pushes live Socket.IO updates globally!)
+    - Recent Bookings table
+    - Train Directory: search across all 5,228 trains, Add Train, Delete Train,
+      and Bulk Import JSON (upload .json file or paste up to 500 trains/batch).
+
+FILES INVOLVED
+  Backend  : server/src/middleware/auth.js (requireAdmin)
+             server/src/routes/admin.js
+             server/src/utils/trainCatalog.js (syncCatalogOverrides)
+  Frontend : client/src/pages/AdminPage.jsx
+             client/src/components/Navbar.jsx (shows Admin link if role==='admin')
+             client/src/pages/DashboardPage.jsx (listens for 'train:status-updated')
+
+STEP-BY-STEP EXECUTION FLOW (LIVE DELAY / PLATFORM BROADCAST)
+  1. Admin enters train number (any of 5,228), delayMinutes, optional new
+     platformOverride, status, and announcement note -> clicks Broadcast Live.
+  2. PATCH /api/admin/trains/:num/status upserts the override in the DB, calls
+     syncCatalogOverrides() to refresh the in-memory index, and emits
+     io.emit('train:status-updated', ...) to ALL connected users globally.
+  3. Every open DashboardPage receives the event and refreshes its Top Alert
+     Banner, Right Departure Board, and Train Cards immediately (~150ms)!
+
+SHORT CODE TO UNDERSTAND
+
+  // server/src/routes/admin.js
+  router.use(requireAuth, requireAdmin); // blocks non-admin users (403)
+
+  router.patch('/trains/:trainNumber/status', async (req, res) => {
+    await Train.findOneAndUpdate({ trainNumber }, { $set: { ...base, delayMinutes, platformOverride, liveStatus, statusNote } }, { upsert: true });
+    await syncCatalogOverrides();
+    req.app.get('io').emit('train:status-updated', { trainNumber, delayMinutes, platformOverride, liveStatus, statusNote });
+    res.json({ message: 'Live status broadcasted!' });
+  });
+
+DEV ADMIN LOGIN (non-production only)
+  Email    : admin@onlinesmartbooking.in
+  Password : admin123
+  (In production, set ADMIN_EMAILS in Render environment variables.)
+
+HOW TO TEST
+  Open Dashboard in Window 1. Login as Admin in Window 2 -> /admin -> Broadcast
+  Delays & Platforms -> set #12952 to +25m, PF 7 -> Window 1 updates instantly!
+================================================================================

@@ -1,0 +1,49 @@
+================================================================================
+FEATURE 09: TOP UPCOMING 2-3 TRAINS ALERT BANNER & PLATFORM NUMBERS
+================================================================================
+
+WHAT IT DOES
+  Displays a live alert banner right at the top of the dashboard showing the
+  next 2-3 upcoming trains departing from the chosen station (e.g., if it's
+  4 PM IST, shows the 4:55 PM / 5 PM / 6 PM trains arriving on Platform 3, etc.),
+  plus Platform badges on every TrainCard, Departure Board row, and E-Ticket!
+
+FILES INVOLVED
+  Backend  : server/src/routes/trains.js   (GET /api/trains/upcoming?station=)
+             server/src/models/Train.js    (delayMinutes, platformOverride, liveStatus)
+  Frontend : client/src/components/UpcomingAlertBar.jsx
+             client/src/components/UpcomingPanel.jsx
+             client/src/components/TrainCard.jsx
+             client/src/pages/DashboardPage.jsx
+
+STEP-BY-STEP EXECUTION FLOW
+  1. Server calculates current time in IST (UTC + 5h 30m).
+  2. Uses O(1) getTrainsAtStation(stationCode) to get trains stopping there
+     (excluding trains terminating at that station).
+  3. Adds train.delayMinutes to scheduled departure to get expected departure.
+  4. Uses train.platformOverride if Admin reassigned the platform; otherwise
+     uses stop.platform.
+  5. Sorts soonest first and returns nextAlerts (top 3 non-cancelled trains)
+     for UpcomingAlertBar plus full departures list for UpcomingPanel.
+  6. DashboardPage listens to Socket.IO 'train:status-updated' and refreshes
+     both the banner and train cards immediately when Admin broadcasts changes.
+
+SHORT CODE TO UNDERSTAND
+
+  // IST countdown calculation (server/src/routes/trains.js)
+  const nowIstMin = (now.getUTCHours() * 60 + now.getUTCMinutes() + 330) % 1440;
+  const expectedDepMin = scheduledDepMin + delayMinutes;
+  let minsUntil = expectedDepMin - nowIstMin;
+  if (minsUntil < 0) minsUntil += 1440; // wraps to tomorrow
+
+  const effectivePlatform = Number(train.platformOverride) || stop.platform || 1;
+  departures.sort((a, b) => a.minsUntil - b.minsUntil);
+  res.json({
+    nextAlerts: departures.filter((d) => d.status !== 'Cancelled').slice(0, 3),
+    departures: departures.slice(0, limit),
+  });
+
+HOW TO TEST
+  Change the station in Journey Start or the Right Departure Board to PUNE,
+  NDLS, or MMCT -> watch the Top Alert Banner update instantly with platforms!
+================================================================================

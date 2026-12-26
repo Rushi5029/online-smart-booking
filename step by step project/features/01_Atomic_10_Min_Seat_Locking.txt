@@ -1,0 +1,73 @@
+================================================================================
+FEATURE 01: ATOMIC 10-MINUTE SEAT LOCKING & 409 CONFLICT PROTECTION
+================================================================================
+
+WHAT IT DOES
+  When User A clicks to lock a seat (e.g., B1-5), that seat is held exclusively
+  for User A for 10 minutes (or 1 minute in Dev Demo mode). If User B tries to
+  lock that exact same seat at the exact same moment, User B is blocked with
+  HTTP 409 Conflict and shown: "Seat B1-5 is already occupied by another
+  passenger. Please try again in X:XX."
+
+FILES INVOLVED
+  Database : server/src/models/SeatInventory.js
+  Backend  : server/src/utils/seatLock.js
+             server/src/routes/seats.js
+  Frontend : client/src/pages/SeatBookingPage.jsx
+             client/src/components/LockTimer.jsx
+  Test     : server/tests/concurrencyTest.mjs
+
+STEP-BY-STEP EXECUTION FLOW
+  1. User A selects 1 to 4 green seats and clicks "Lock Seat & Continue".
+  2. Frontend calls POST /api/seats/lock with { trainNumber, journeyDate, coach, seatNumbers }.
+  3. Backend clears any expired locks for those seats first.
+  4. Backend runs ONE atomic findOneAndUpdate() per seat matching ONLY if the
+     seat is available, expired, or already locked by this same user.
+  5. If User B races at the same millisecond, findOneAndUpdate() returns null
+     for User B -> backend rolls back any partial batch seats User B grabbed
+     and returns HTTP 409 { code: 'SEAT_LOCKED', retryAfterSeconds, message }.
+  6. Backend broadcasts Socket.IO event 'seats:updated' (reason: 'locked') so
+     other viewers immediately see the seat turn red with a live countdown.
+
+SHORT CODE TO UNDERSTAND
+
+  // 1. Unique index (server/src/models/SeatInventory.js)
+  seatInventorySchema.index(
+    { trainNumber: 1, journeyDate: 1, coach: 1, seatNumber: 1 },
+    { unique: true }
+  );
+
+  // 2. Atomic conditional lock (server/src/routes/seats.js)
+  const updated = await SeatInventory.findOneAndUpdate(
+    {
+      trainNumber, journeyDate, coach, seatNumber,
+      $or: [
+        { status: 'available' },
+        { status: 'locked', lockExpiresAt: { $lte: now } },
+        { status: 'locked', lockedBy: req.user._id },
+      ],
+    },
+    {
+      $set: {
+        status: 'locked',
+        lockedBy: req.user._id,
+        lockedByName: req.user.name,
+        lockedAt: now,
+        lockExpiresAt, // now + 10 minutes
+      },
+    },
+    { new: true }
+  );
+
+  if (!updated) {
+    return res.status(409).json({
+      code: 'SEAT_LOCKED',
+      message: `Seat ${seatLabel} is already occupied. Please try again in ${wait}.`,
+    });
+  }
+
+HOW TO TEST
+  - Run automated 5-user race test: npm run test:concurrency
+    (Strictly 1 user gets 200 OK; 4 users get 409 SEAT_LOCKED.)
+  - Or open two browser windows (normal + incognito) and lock the same seat.
+================================================================================

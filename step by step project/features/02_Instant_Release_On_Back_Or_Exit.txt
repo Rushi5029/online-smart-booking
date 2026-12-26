@@ -1,0 +1,60 @@
+================================================================================
+FEATURE 02: INSTANT SEAT RELEASE ON BACK, EXIT, OR TAB CLOSE
+================================================================================
+
+WHAT IT DOES
+  If a user locks a seat and then clicks Back, navigates to another page,
+  refreshes, or closes the browser tab BEFORE completing OTP verification, the
+  seat is IMMEDIATELY released back to 'available' so other users can book it
+  without waiting 10 minutes.
+
+FILES INVOLVED
+  Backend  : server/src/routes/seats.js  (releaseUserLockedSeats + /release + /release-beacon)
+  Frontend : client/src/api/client.js    (releaseSeatsBeacon helper)
+             client/src/pages/SeatBookingPage.jsx
+             client/src/pages/CheckoutPage.jsx
+
+STEP-BY-STEP EXECUTION FLOW
+  1. Going Back inside the app ("Back to Seat Map" / "Back to Trains"):
+     Calls POST /api/seats/release immediately before navigating away.
+  2. Closing / refreshing the tab:
+     'pagehide' & 'beforeunload' fire navigator.sendBeacon('/api/seats/release-beacon')
+     with the JWT token inside the JSON body (because sendBeacon cannot send
+     Authorization headers and survives tab closing!).
+  3. Navigating away via Navbar or Browser Back button:
+     A useEffect cleanup checks window.location.pathname after 60ms (so React 18
+     StrictMode double-mounts NEVER falsely release the lock!). If the user
+     actually left /checkout before confirming OTP, it calls releaseSeatsBeacon().
+  4. Backend verifies the JWT, sets matching locked seats to 'available', marks
+     any pending_otp booking 'expired', and emits 'seats:updated' via Socket.IO.
+
+SHORT CODE TO UNDERSTAND
+
+  // Client beacon helper (client/src/api/client.js)
+  export const releaseSeatsBeacon = ({ trainNumber, journeyDate, coach, seatNumbers }) => {
+    const token = localStorage.getItem('ritc_token');
+    const payload = JSON.stringify({ token, trainNumber, journeyDate, coach, seatNumbers });
+    const blob = new Blob([payload], { type: 'application/json' });
+    navigator.sendBeacon(`${baseURL}/seats/release-beacon`, blob);
+  };
+
+  // Guarded unmount cleanup (client/src/pages/CheckoutPage.jsx)
+  window.addEventListener('pagehide', () => {
+    if (!confirmedRef.current) releaseSeatsBeacon(releasePayload);
+  });
+  return () => {
+    setTimeout(() => {
+      if (!confirmedRef.current && window.location.pathname !== '/checkout') {
+        releaseSeatsBeacon(releasePayload);
+      }
+    }, 60);
+  };
+
+  // Server beacon route (server/src/routes/seats.js)
+  const payload = jwt.verify(body.token, process.env.JWT_SECRET);
+  await releaseUserLockedSeats(req.app.get('io'), payload.sub, body);
+
+HOW TO TEST
+  Lock a seat in Window 1 -> Window 2 sees it turn red.
+  Click Back or close Window 1 -> Window 2 sees it turn green in < 50ms!
+================================================================================
